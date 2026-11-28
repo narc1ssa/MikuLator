@@ -40,18 +40,26 @@ WIDTH, HEIGHT = 470, 700
 
 # pixel Miku shown on the LCD (H=hair, S=skin, E=eye, M=mouth)
 PIXEL_MIKU = [
-    ".HH...HH.",
-    ".HHHHHHHH",
-    "HHSSSSSHH",
-    "HSESSSESH",
-    "HSSSSSMSS",
-    ".SSSSSSSS",
-    "..SSSSSS.",
-    "H..SSSS.H",
-    "HH......H",
-    "HHH....HH",
+    "..HH...HH..",
+    ".HHHHHHHHH.",
+    "HHSSSSSSSHH",
+    "HSESSSSSESH",
+    "HSESSSSSESH",
+    "HSSSSSMSSSH",
+    ".HSSSSSSSH.",
+    ".HHSSSSSHH.",
+    "HH.HHSHH.HH",
+    "HH..HHH..HH",
+    "HHH.....HHH",
 ]
 PIXEL_COLORS = {"H": "#2E6B66", "S": "#EDE8DC", "E": "#1E2A1E", "M": "#1E2A1E"}
+
+# seven-segment display glyphs (segments a-g)
+SEGMENTS = {
+    "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+    "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+    "-": "g",
+}
 
 # a tiny "39" melody for the music button (C5 E5 G5 E5 A5 G5 E5 C5)
 MELODY = [523, 659, 784, 659, 880, 784, 659, 523]
@@ -124,7 +132,7 @@ class MikuLatorApp:
         def grid(n_cols, row):
             w = (x1 - x0 - (n_cols - 1) * gap) / n_cols
             y = y0 + row * (row_h + gap)
-            return [(x0 + i * (w + gap), y, x0 + (i + 1) * w, y + row_h)
+            return [(x0 + i * (w + gap), y, x0 + i * (w + gap) + w, y + row_h)
                     for i in range(n_cols)]
 
         c = self.calc
@@ -134,7 +142,7 @@ class MikuLatorApp:
                ("MR", c.memory_recall, "teal"), ("MC", c.memory_clear, "teal"),
                ("♪", self._play_melody, "light"), ("%", c.press_percent, "teal")]
         for (label, action, style), (bx0, by0, bx1, by1) in zip(mem, grid(6, 0)):
-            B.append(Button(bx0, by0, bx1, by1, label, action, style, 16))
+            B.append(Button(bx0, by0, bx1, by1, label, action, style, 14))
 
         rows = [
             [("7", lambda: c.press_digit("7"), "white"),
@@ -318,9 +326,10 @@ class MikuLatorApp:
         cx, cy = (btn.x0 + btn.x1) / 2, (btn.y0 + btn.y1) / 2 + dy
         if btn.label == "=":
             # leek (ねぎ) above "=" like on the original calculator
-            cv.create_line(cx - 10, cy + 12, cx - 3, cy - 18, fill="white", width=6, capstyle="round")
-            cv.create_line(cx + 4, cy + 12, cx + 11, cy - 18, fill="white", width=6, capstyle="round")
-            cv.create_text(cx, cy + 30, text="=", font=("Segoe UI", 16, "bold"), fill="white")
+            cv.create_line(cx - 11, cy - 16, cx - 1, cy + 2, fill="white", width=6, capstyle="round")
+            cv.create_line(cx + 11, cy - 16, cx + 1, cy + 2, fill="white", width=6, capstyle="round")
+            cv.create_line(cx, cy + 2, cx, cy + 14, fill="white", width=6, capstyle="round")
+            cv.create_text(cx, cy + 32, text="=", font=("Segoe UI", 16, "bold"), fill="white")
         else:
             cv.create_text(cx, cy, text=btn.label,
                            font=("Segoe UI", btn.font_size, "bold"), fill=fg)
