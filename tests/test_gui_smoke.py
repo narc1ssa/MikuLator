@@ -41,6 +41,31 @@ class TestButtons(unittest.TestCase):
                 self.assertAlmostEqual(cur.x0 - prev.x1, 7.0, places=1)
 
 
+class TestPixelMiku(unittest.TestCase):
+    def test_sprite_is_rectangular_and_palette_complete(self):
+        widths = {len(r) for r in mikulator.PIXEL_MIKU}
+        self.assertEqual(len(widths), 1, f"ragged sprite: {widths}")
+        used = set("".join(mikulator.PIXEL_MIKU)) - {"."}
+        self.assertLessEqual(used, set(mikulator.PIXEL_COLORS))
+
+    def test_sprite_has_twin_tails_and_bow(self):
+        rows = mikulator.PIXEL_MIKU
+        # twin tails reach the bottom rows on both edges
+        bottom = rows[-3:]
+        self.assertTrue(all("H" in r[:2] for r in bottom), bottom)
+        self.assertTrue(all("H" in r[-2:] for r in bottom), bottom)
+        # a pink bow somewhere in the lower half
+        self.assertTrue(any("B" in r for r in rows[len(rows) // 2:]))
+
+    def test_sprite_fits_inside_lcd(self):
+        w = len(mikulator.PIXEL_MIKU[0]) * mikulator.MIKU_CELL
+        h = len(mikulator.PIXEL_MIKU) * mikulator.MIKU_CELL
+        left = mikulator.MIKU_RIGHT - w
+        self.assertGreater(left, 340)          # digits end at x=340
+        self.assertLessEqual(mikulator.MIKU_RIGHT, 446)
+        self.assertLessEqual(mikulator.MIKU_TOP + h, 156)
+
+
 class TestDrawing(unittest.TestCase):
     def test_draw_display_and_7seg(self):
         app = make_app()

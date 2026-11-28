@@ -179,19 +179,30 @@ const SEGMENTS = {
   "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g"
 };
 const PIXEL_MIKU = [
-  "..HH...HH..",
-  ".HHHHHHHHH.",
-  "HHSSSSSSSHH",
-  "HSESSSSSESH",
-  "HSESSSSSESH",
-  "HSSSSSMSSSH",
-  ".HSSSSSSSH.",
-  ".HHSSSSSHH.",
-  "HH.HHSHH.HH",
-  "HH..HHH..HH",
-  "HHH.....HHH"
+  "........HHHHHHH........",
+  "......HHHHHHHHHHH......",
+  ".....HHHHHHHHHHHHH.....",
+  "....HHHHHHHHHHHHHHH....",
+  "...HHHHHHHHHHHHHHHHH...",
+  "...HHHSSSSSSSSSSSHHH...",
+  "HH.HHSSSSSSSSSSSSSHH.HH",
+  "HH.HHSWESSSSSSSWESHH.HH",
+  "HH.HHSEESSSSSSSEESHH.HH",
+  "HH.HHSEESSSSSSSEESHH.HH",
+  "HH.HHSSSSSSSSSSSSSHH.HH",
+  "HH.HHSSSMMMSSSSSSSHH.HH",
+  "HH.HHSSSSSSSSSSSSSHH.HH",
+  "HH..HHSSSSSSSSSSSHH..HH",
+  "HH..HHHHSSSSSSSHHHH..HH",
+  "HH...HHHHSSSSSHHHH...HH",
+  "HH.......BBBBB.......HH",
+  "HH.......BBGBB.......HH",
+  "HH........BBB........HH",
+  ".H.........B.........H.",
+  ".H...................H."
 ];
-const PIXEL_COLORS = { H: "#2e6b66", S: "#ede8dc", E: "#1e2a1e", M: "#1e2a1e" };
+const PIXEL_COLORS = { H: "#2e6b66", S: "#ede8dc", E: "#1e2a1e", W: "#ffffff",
+                       M: "#1e2a1e", B: "#e86a9a", G: "#7fd4de" };
 const LCD_INK = "#1e2a1e";
 
 const calc = new Calculator();
@@ -218,9 +229,10 @@ function drawDisplay() {
   ctx.clearRect(0, 0, W, H);
 
   // pixel Miku (right side)
-  const cell = H * 0.058;
-  const mw = 11 * cell, mh = 11 * cell;
-  const mx = W - mw - H * 0.10, my = (H - mh) / 2;
+  const mikuW = PIXEL_MIKU[0].length, mikuH = PIXEL_MIKU.length;
+  const cell = (H * 0.84) / mikuH;
+  const mw = mikuW * cell, mh = mikuH * cell;
+  const mx = W - mw - H * 0.09, my = (H - mh) / 2;
   for (let r = 0; r < PIXEL_MIKU.length; r++) {
     for (let c = 0; c < PIXEL_MIKU[r].length; c++) {
       const ch = PIXEL_MIKU[r][c];

@@ -38,21 +38,35 @@ LIGHT_SHADOW = "#9CCFD2"
 
 WIDTH, HEIGHT = 470, 700
 
-# pixel Miku shown on the LCD (H=hair, S=skin, E=eye, M=mouth)
+# pixel Miku shown on the LCD
+# (H=hair, S=skin, E=eye, W=eye highlight, M=mouth, B=bow, G=bow knot)
 PIXEL_MIKU = [
-    "..HH...HH..",
-    ".HHHHHHHHH.",
-    "HHSSSSSSSHH",
-    "HSESSSSSESH",
-    "HSESSSSSESH",
-    "HSSSSSMSSSH",
-    ".HSSSSSSSH.",
-    ".HHSSSSSHH.",
-    "HH.HHSHH.HH",
-    "HH..HHH..HH",
-    "HHH.....HHH",
+    "........HHHHHHH........",
+    "......HHHHHHHHHHH......",
+    ".....HHHHHHHHHHHHH.....",
+    "....HHHHHHHHHHHHHHH....",
+    "...HHHHHHHHHHHHHHHHH...",
+    "...HHHSSSSSSSSSSSHHH...",
+    "HH.HHSSSSSSSSSSSSSHH.HH",
+    "HH.HHSWESSSSSSSWESHH.HH",
+    "HH.HHSEESSSSSSSEESHH.HH",
+    "HH.HHSEESSSSSSSEESHH.HH",
+    "HH.HHSSSSSSSSSSSSSHH.HH",
+    "HH.HHSSSMMMSSSSSSSHH.HH",
+    "HH.HHSSSSSSSSSSSSSHH.HH",
+    "HH..HHSSSSSSSSSSSHH..HH",
+    "HH..HHHHSSSSSSSHHHH..HH",
+    "HH...HHHHSSSSSHHHH...HH",
+    "HH.......BBBBB.......HH",
+    "HH.......BBGBB.......HH",
+    "HH........BBB........HH",
+    ".H.........B.........H.",
+    ".H...................H.",
 ]
-PIXEL_COLORS = {"H": "#2E6B66", "S": "#EDE8DC", "E": "#1E2A1E", "M": "#1E2A1E"}
+# where the sprite sits inside the LCD (x 24..446, y 70..156)
+MIKU_CELL, MIKU_RIGHT, MIKU_TOP = 3.2, 438, 84
+PIXEL_COLORS = {"H": "#2E6B66", "S": "#EDE8DC", "E": "#1E2A1E", "W": "#FFFFFF",
+                "M": "#1E2A1E", "B": "#E86A9A", "G": "#7FD4DE"}
 
 # seven-segment display glyphs (segments a-g)
 SEGMENTS = {
@@ -239,7 +253,9 @@ class MikuLatorApp:
         else:
             self._draw_7seg(text, right_x=340, cy=113)
         # pixel Miku + music note on the right of the LCD
-        cell, ox, oy = 5, 352, 86
+        cell = MIKU_CELL
+        ox = MIKU_RIGHT - len(PIXEL_MIKU[0]) * cell
+        oy = MIKU_TOP
         for row, line in enumerate(PIXEL_MIKU):
             for col, ch in enumerate(line):
                 if ch != ".":
