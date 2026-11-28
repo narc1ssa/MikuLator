@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MikuLator — Hatsune Miku Calculator (Web)</title>
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: radial-gradient(120% 120% at 50% 20%, #0d4a54 0%, #072a31 55%, #04181d 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 12px; gap: 10px; overflow: hidden;
+  }
+  /* The calculator keeps the exact 2:3 proportions of the reference image */
+  .calc {
+    position: relative;
+    width: min(94vw, calc(92vh * 0.6667));
+    aspect-ratio: 1024 / 1536;
+    user-select: none; -webkit-user-select: none;
+    filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.55));
+  }
+  .calc img.base {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+  }
+  /* LCD overlay: covers the baked-in digits, our canvas draws live ones */
+  .lcd {
+    position: absolute;
+    left: 10.25%; top: 13.22%;
+    width: 80.08%; height: 12.17%;
+    background: linear-gradient(165deg, #9aa9a2 0%, #8a9b93 48%, #7f938c 100%);
+    border-radius: 1.6% / 12%;
+    box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.28), inset 0 -2px 4px rgba(255, 255, 255, 0.18);
+    overflow: hidden;
+  }
+  .lcd canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* Invisible buttons laid over the printed ones */
+  .btn {
+    position: absolute;
+    border-radius: 14px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.14); }
+  .btn.pressed {
+    background: rgba(0, 0, 0, 0.10);
+    transform: translateY(2px);
+  }
+  .caption {
+    color: #7fd4de; font-size: 13px; letter-spacing: 2px; text-align: center;
+    text-transform: uppercase; opacity: 0.85;
+  }
+  .caption b { color: #f49ac1; }
+</style>
+</head>
+<body>
+
+<div class="calc" id="calc">
+  <img class="base" src="calculator.png" alt="Hatsune Miku calculator">
+  <div class="lcd"><canvas id="screen"></canvas></div>
+  <!-- buttons are injected by JS -->
+</div>
+
+<div class="caption"><b>01</b> MikuLator Web &nbsp;///&nbsp; A brighter tomorrow together</div>
+
+<script>
+"use strict";
+
+/* ================= calculator core (port of calculator.py) ================= */
+const MAX_DIGITS = 10, MAX_ABS = 1e13;
+
+function addCommas(s) {
+  let sign = "";
+  if (s.startsWith("-")) { sign = "-"; s = s.slice(1); }
+  let intPart = s, fracPart = "";
+  if (s.includes(".")) { [intPart, fracPart] = s.split("."); fracPart = "." + fracPart; }
+  if (/^\d+$/.test(intPart) && intPart.length > 3) {
+    const groups = [];
+    while (intPart) { groups.unshift(intPart.slice(-3)); intPart = intPart.slice(0, -3); }
+    intPart = groups.join(",");
+  }
+  return sign + intPart + fracPart;
+}
+
+function formatNumber(v) {
+  if (v === 0) return "0";
+  let t = v.toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+  if (t === "" || t === "-0") return "0";
+  return addCommas(t);
+}
+
+class Calculator {
+  constructor() { this.memory = 0; this.reset(); }
+  reset() {
+    this.entry = "0"; this.acc = null; this.op = null;
+    this.fresh = true; this.error = false;
+    this.lastOp = null; this.lastRhs = null;
+  }
+  get display() { return this.error ? "Error" : addCommas(this.entry); }
+  get memoryActive() { return this.memory !== 0; }
+  value() { const v = parseFloat(this.entry); return isNaN(v) ? 0 : v; }
+  digitCount() { return (this.entry.match(/\d/g) || []).length; }
+  apply(l, op, r) {
+    let res;
+    if (op === "+") res = l + r;
+    else if (op === "-") res = l - r;
+    else if (op === "*") res = l * r;
+    else if (op === "/") { if (r === 0) { this.error = true; return null; } res = l / r; }
+    if (Math.abs(res) >= MAX_ABS) { this.error = true; return null; }
+    return res;
+  }
+  pressDigit(d) {
+    if (this.error) this.reset();
+    if (this.fresh) { this.entry = d; this.fresh = false; return; }
+    if (this.digitCount() >= MAX_DIGITS) return;
+    if (this.entry === "0" || this.entry === "-0")
+      this.entry = (this.entry.startsWith("-") ? "-" : "") + d;
+    else this.entry += d;
+  }
+  pressDot() {
+    if (this.error) this.reset();
+    if (this.fresh) { this.entry = "0."; this.fresh = false; }
+    else if (!this.entry.includes(".")) this.entry += ".";
+  }
+  pressDoubleZero() {
+    if (this.error) this.reset();
+    if (this.fresh || this.entry === "0" || this.entry === "-0") { this.entry = "0"; this.fresh = true; return; }
+    if (this.digitCount() + 2 <= MAX_DIGITS) this.entry += "00";
+  }
+  pressBackspace() {
+    if (this.error || this.fresh) return;
+    this.entry = this.entry.slice(0, -1);
+    if (this.entry === "" || this.entry === "-") { this.entry = "0"; this.fresh = true; }
+  }
+  pressOp(op) {
+    if (this.error) return;
+    if (this.acc === null) this.acc = this.value();
+    else if (!this.fresh && this.op !== null) {
+      const r = this.apply(this.acc, this.op, this.value());
+      if (r === null) return;
+      this.acc = r;
+    }
+    this.op = op; this.lastOp = null; this.lastRhs = null;
+    this.entry = formatNumber(this.acc);
+    this.fresh = true;
+  }
+  pressEquals() {
+    if (this.error) return;
+    if (this.op !== null && this.acc !== null) {
+      const rhs = this.value();
+      const r = this.apply(this.acc, this.op, rhs);
+      if (r === null) return;
+      this.lastOp = this.op; this.lastRhs = rhs;
+      this.acc = r; this.op = null;
+      this.entry = formatNumber(r); this.fresh = true;
+    } else if (this.lastOp !== null && this.lastRhs !== null) {
+      const r = this.apply(this.value(), this.lastOp, this.lastRhs);
+      if (r === null) return;
+      this.acc = r; this.entry = formatNumber(r); this.fresh = true;
+    }
+  }
+  pressPercent() { if (!this.error) { this.entry = formatNumber(this.value() / 100); this.fresh = true; } }
+  pressClearEntry() { this.error = false; this.entry = "0"; this.fresh = true; }
+  pressAllClear() { const m = this.memory; this.reset(); this.memory = m; }
+  memoryAdd() { if (!this.error) this.memory += this.value(); }
+  memorySubtract() { if (!this.error) this.memory -= this.value(); }
+  memoryRecall() { if (!this.error) { this.entry = formatNumber(this.memory); this.fresh = true; } }
+  memoryClear() { this.memory = 0; }
+}
+
+/* ================= seven-segment LCD rendering ================= */
+const SEGMENTS = {
+  "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+  "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g"
+};
+const PIXEL_MIKU = [
+  "..HH...HH..",
+  ".HHHHHHHHH.",
+  "HHSSSSSSSHH",
+  "HSESSSSSESH",
+  "HSESSSSSESH",
+  "HSSSSSMSSSH",
+  ".HSSSSSSSH.",
+  ".HHSSSSSHH.",
+  "HH.HHSHH.HH",
+  "HH..HHH..HH",
+  "HHH.....HHH"
+];
+const PIXEL_COLORS = { H: "#2e6b66", S: "#ede8dc", E: "#1e2a1e", M: "#1e2a1e" };
+const LCD_INK = "#1e2a1e";
+
+const calc = new Calculator();
+const screen = document.getElementById("screen");
+const ctx = screen.getContext("2d");
+
+function drawDigit(ch, x, y0, w, h, t) {
+  const mid = y0 + h / 2;
+  const rects = {
+    a: [x, y0, x + w, y0 + t], b: [x + w - t, y0, x + w, mid],
+    c: [x + w - t, mid, x + w, y0 + h], d: [x, y0 + h - t, x + w, y0 + h],
+    e: [x, mid, x + t, y0 + h], f: [x, y0, x + t, mid],
+    g: [x, mid - t / 2, x + w, mid + t / 2]
+  };
+  ctx.fillStyle = LCD_INK;
+  for (const name of SEGMENTS[ch]) {
+    const [x0, yy0, x1, y1] = rects[name];
+    ctx.fillRect(x0, yy0, x1 - x0, y1 - yy0);
+  }
+}
+
+function drawDisplay() {
+  const W = screen.width, H = screen.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // pixel Miku (right side)
+  const cell = H * 0.058;
+  const mw = 11 * cell, mh = 11 * cell;
+  const mx = W - mw - H * 0.10, my = (H - mh) / 2;
+  for (let r = 0; r < PIXEL_MIKU.length; r++) {
+    for (let c = 0; c < PIXEL_MIKU[r].length; c++) {
+      const ch = PIXEL_MIKU[r][c];
+      if (ch !== ".") {
+        ctx.fillStyle = PIXEL_COLORS[ch];
+        ctx.fillRect(mx + c * cell, my + r * cell, cell + 0.5, cell + 0.5);
+      }
+    }
+  }
+  // music note above Miku
+  ctx.fillStyle = LCD_INK;
+  ctx.font = `bold ${H * 0.24}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = "right"; ctx.textBaseline = "top";
+  ctx.fillText("♪", W - H * 0.06, H * 0.06);
+
+  // memory indicator
+  if (calc.memoryActive) {
+    ctx.font = `bold ${H * 0.22}px "Segoe UI", Arial, sans-serif`;
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText("M", H * 0.12, H * 0.08);
+  }
+
+  const rightX = mx - H * 0.08;
+  const cy = H / 2;
+  if (calc.error) {
+    ctx.font = `bold ${H * 0.34}px Consolas, monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Error", (H * 0.3 + rightX) / 2, cy);
+    return;
+  }
+
+  // seven-segment digits, right-aligned, auto-shrinking
+  const text = calc.display;
+  let h, w, spacing, widths, total;
+  for (h of [H * 0.62, H * 0.55, H * 0.48, H * 0.40]) {
+    w = h * 0.55; spacing = Math.max(2, h * 0.1);
+    widths = [...text].map(ch => (ch === "," || ch === ".") ? w / 2 : w);
+    total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1);
+    if (total <= rightX - H * 0.30) break;
+  }
+  let x = rightX - total;
+  const y0 = cy - h / 2, t = Math.max(2, h * 0.11);
+  [...text].forEach((ch, i) => {
+    const cw = widths[i];
+    if (SEGMENTS[ch]) drawDigit(ch, x, y0, cw, h, t);
+    else if (ch === "," || ch === ".")
+      ctx.fillRect(x + cw - t, y0 + h - t, t, t);
+    x += cw + spacing;
+  });
+}
+
+function fitCanvas() {
+  const r = screen.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  screen.width = Math.max(1, Math.round(r.width * dpr));
+  screen.height = Math.max(1, Math.round(r.height * dpr));
+  drawDisplay();
+}
+new ResizeObserver(fitCanvas).observe(screen);
+
+/* ================= melody (WebAudio) ================= */
+let audioCtx = null;
+function playMelody() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523, 659, 784, 659, 880, 784, 659, 523];
+    const t0 = audioCtx.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle"; osc.frequency.value = freq;
+      const start = t0 + i * 0.16;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.15);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(start); osc.stop(start + 0.16);
+    });
+  } catch (e) { /* audio unavailable */ }
+}
+
+/* ================= buttons (coordinates measured from the image) ================= */
+const C = calc;
+const BUTTONS = [
+  // row 1: memory + music + percent   (y 461-552)
+  { label: "M+",  x: 20.996, y: 30.014, w: 9.863,  h: 5.924, act: () => C.memoryAdd() },
+  { label: "M−",  x: 33.203, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memorySubtract() },
+  { label: "MR",  x: 44.922, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memoryRecall() },
+  { label: "MC",  x: 56.641, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memoryClear() },
+  { label: "♪",   x: 68.652, y: 30.014, w: 11.035, h: 5.924, act: playMelody },
+  { label: "%",   x: 82.129, y: 30.014, w: 11.328, h: 5.924, act: () => C.pressPercent() },
+  // row 2 (y 570-690)
+  { label: "7", x: 20.410, y: 37.109, w: 13.770, h: 7.813, act: () => C.pressDigit("7") },
+  { label: "8", x: 35.645, y: 37.109, w: 13.672, h: 7.813, act: () => C.pressDigit("8") },
+  { label: "9", x: 50.781, y: 37.109, w: 13.770, h: 7.813, act: () => C.pressDigit("9") },
+  { label: "÷", x: 66.309, y: 37.109, w: 13.574, h: 7.813, act: () => C.pressOp("/") },
+  { label: "C", x: 81.445, y: 37.109, w: 12.988, h: 7.813, act: () => C.pressClearEntry() },
+  // row 3 (y 700-820)
+  { label: "4", x: 20.410, y: 45.573, w: 13.770, h: 7.813, act: () => C.pressDigit("4") },
+  { label: "5", x: 35.645, y: 45.573, w: 13.672, h: 7.813, act: () => C.pressDigit("5") },
+  { label: "6", x: 50.781, y: 45.573, w: 13.770, h: 7.813, act: () => C.pressDigit("6") },
+  { label: "×", x: 66.309, y: 45.573, w: 13.574, h: 7.813, act: () => C.pressOp("*") },
+  { label: "AC", x: 81.445, y: 45.573, w: 12.988, h: 7.813, act: () => C.pressAllClear() },
+  // row 4 (y 831-951)
+  { label: "1", x: 20.410, y: 54.102, w: 13.770, h: 7.813, act: () => C.pressDigit("1") },
+  { label: "2", x: 35.645, y: 54.102, w: 13.672, h: 7.813, act: () => C.pressDigit("2") },
+  { label: "3", x: 50.781, y: 54.102, w: 13.770, h: 7.813, act: () => C.pressDigit("3") },
+  { label: "−", x: 66.309, y: 54.102, w: 13.574, h: 7.813, act: () => C.pressOp("-") },
+  // row 5 (y 962-1083)
+  { label: "0", x: 20.410, y: 62.630, w: 13.770, h: 7.877, act: () => C.pressDigit("0") },
+  { label: "00", x: 35.645, y: 62.630, w: 13.672, h: 7.877, act: () => C.pressDoubleZero() },
+  { label: "•", x: 50.781, y: 62.630, w: 13.770, h: 7.877, act: () => C.pressDot() },
+  { label: "+", x: 66.309, y: 62.630, w: 13.574, h: 7.877, act: () => C.pressOp("+") },
+  // tall "=" button (col 5, rows 4-5)
+  { label: "=", x: 81.445, y: 54.102, w: 12.988, h: 16.406, act: () => C.pressEquals() }
+];
+
+const container = document.getElementById("calc");
+for (const b of BUTTONS) {
+  const el = document.createElement("div");
+  el.className = "btn";
+  el.setAttribute("role", "button");
+  el.setAttribute("aria-label", b.label);
+  el.style.left = b.x + "%"; el.style.top = b.y + "%";
+  el.style.width = b.w + "%"; el.style.height = b.h + "%";
+  const press = () => { el.classList.add("pressed"); };
+  const release = () => {
+    if (el.classList.contains("pressed")) { el.classList.remove("pressed"); b.act(); drawDisplay(); }
+  };
+  el.addEventListener("pointerdown", press);
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointerleave", () => el.classList.remove("pressed"));
+  el.addEventListener("pointercancel", () => el.classList.remove("pressed"));
+  container.appendChild(el);
+}
+
+/* ================= keyboard ================= */
+const keyMap = {
+  "+": () => C.pressOp("+"), "-": () => C.pressOp("-"),
+  "*": () => C.pressOp("*"), "/": () => C.pressOp("/"),
+  "%": () => C.pressPercent(), ".": () => C.pressDot(),
+  "Enter": () => C.pressEquals(), "=": () => C.pressEquals(),
+  "Escape": () => C.pressAllClear(), "Backspace": () => C.pressBackspace()
+};
+document.addEventListener("keydown", (e) => {
+  if (/^[0-9]$/.test(e.key)) C.pressDigit(e.key);
+  else if (keyMap[e.key]) keyMap[e.key]();
+  else return;
+  e.preventDefault();
+  drawDisplay();
+});
+
+drawDisplay();
+</script>
+</body>
+</html>
