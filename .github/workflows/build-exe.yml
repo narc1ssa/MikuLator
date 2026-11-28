@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -29,3 +32,11 @@ jobs:
         with:
           name: MikuLator
           path: dist/MikuLator.exe
+
+      - name: Commit exe to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f dist/MikuLator.exe
+          git commit -m "Add MikuLator.exe (built by CI)" || echo "exe unchanged"
+          git push
