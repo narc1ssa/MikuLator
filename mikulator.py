@@ -191,13 +191,13 @@ class MikuLatorApp:
 
     def _draw_header(self) -> None:
         cv = self.cv
-        cv.create_text(24, 24, text="01", font=("Segoe UI", 30, "bold"),
+        cv.create_text(22, 18, text="01", font=("Segoe UI", 26, "bold"),
                        fill=PINK, anchor="nw")
-        cv.create_text(24, 56, text="HATSUNE MIKU", font=("Segoe UI", 8, "bold"),
+        cv.create_text(22, 50, text="HATSUNE MIKU", font=("Segoe UI", 7, "bold"),
                        fill=PINK, anchor="nw")
-        cv.create_text(84, 22, text="初音ミク", font=("Segoe UI", 30, "bold"),
+        cv.create_text(80, 16, text="初音ミク", font=("Segoe UI", 22, "bold"),
                        fill=TEAL, anchor="nw")
-        cv.create_text(86, 56, text="H A T S U N E   M I K U", font=("Segoe UI", 8, "bold"),
+        cv.create_text(82, 50, text="H A T S U N E   M I K U", font=("Segoe UI", 7, "bold"),
                        fill=TEAL_TEXT, anchor="nw")
 
         # solar panel
@@ -225,19 +225,60 @@ class MikuLatorApp:
             cv.create_text(38, 80, text="M", font=("Segoe UI", 16, "bold"),
                            fill=LCD_TEXT, anchor="nw")
         text = self.calc.display
-        size = 40 if len(text) <= 10 else (34 if len(text) <= 13 else 28)
-        cv.create_text(336, 113, text=text, font=("Consolas", size, "bold"),
-                       fill=LCD_TEXT, anchor="e")
+        if self.calc.error:
+            cv.create_text(188, 113, text="Error", font=("Consolas", 28, "bold"),
+                           fill=LCD_TEXT, anchor="center")
+        else:
+            self._draw_7seg(text, right_x=340, cy=113)
         # pixel Miku + music note on the right of the LCD
-        cell, ox, oy = 8, 352, 80
+        cell, ox, oy = 5, 352, 86
         for row, line in enumerate(PIXEL_MIKU):
             for col, ch in enumerate(line):
                 if ch != ".":
                     cv.create_rectangle(ox + col * cell, oy + row * cell,
                                         ox + (col + 1) * cell, oy + (row + 1) * cell,
                                         fill=PIXEL_COLORS[ch], outline="")
-        cv.create_text(436, 84, text="♪", font=("Segoe UI", 20, "bold"),
+        cv.create_text(442, 80, text="♪", font=("Segoe UI", 16, "bold"),
                        fill=LCD_TEXT, anchor="ne")
+
+    def _draw_7seg(self, text: str, right_x: int, cy: int) -> None:
+        """Draw text as seven-segment digits, right-aligned at right_x."""
+        for h in (52, 46, 40, 34):
+            w = int(h * 0.55)
+            spacing = max(3, h // 10)
+            widths = [w // 2 if ch in ",." else w for ch in text]
+            total = sum(widths) + spacing * (len(text) - 1)
+            if total <= right_x - 36 or h == 34:
+                break
+        x = right_x - total
+        y0 = cy - h // 2
+        t = max(3, h // 9)
+        for ch, cw in zip(text, widths):
+            if ch in SEGMENTS:
+                self._draw_digit(ch, x, y0, cw, h, t)
+            elif ch == ",":
+                self.cv.create_rectangle(x + cw - t, y0 + h - t, x + cw, y0 + h,
+                                         fill=LCD_TEXT, outline="")
+            elif ch == ".":
+                self.cv.create_rectangle(x + cw - t, y0 + h - t, x + cw, y0 + h,
+                                         fill=LCD_TEXT, outline="")
+            x += cw + spacing
+
+    def _draw_digit(self, ch: str, x: int, y0: int, w: int, h: int, t: int) -> None:
+        segs = SEGMENTS[ch]
+        mid = y0 + h // 2
+        rects = {
+            "a": (x, y0, x + w, y0 + t),
+            "b": (x + w - t, y0, x + w, mid),
+            "c": (x + w - t, mid, x + w, y0 + h),
+            "d": (x, y0 + h - t, x + w, y0 + h),
+            "e": (x, mid, x + t, y0 + h),
+            "f": (x, y0, x + t, mid),
+            "g": (x, mid - t // 2, x + w, mid + t // 2),
+        }
+        for name in segs:
+            x0, yy0, x1, y1 = rects[name]
+            self.cv.create_rectangle(x0, yy0, x1, y1, fill=LCD_TEXT, outline="")
 
     def _draw_sidebar(self) -> None:
         cv = self.cv
@@ -255,7 +296,7 @@ class MikuLatorApp:
         img = self._images.get("bottom_art.png")
         if img:
             cv.create_image(20, 548, image=img, anchor="nw")
-        self._rrect(18, 546, 452, 680, 16, outline=TEAL, width=2)
+        self._rrect(18, 546, 452, 680, 16, fill="", outline=TEAL, width=2)
 
     def _draw_button(self, btn: Button) -> None:
         cv = self.cv
