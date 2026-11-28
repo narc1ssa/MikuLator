@@ -27,17 +27,12 @@
     width: 100%; height: 100%;
     display: block;
   }
-  /* LCD overlay: covers the baked-in digits, our canvas draws live ones */
-  .lcd {
-    position: absolute;
-    left: 10.25%; top: 13.22%;
-    width: 80.08%; height: 12.17%;
-    background: linear-gradient(165deg, #9aa9a2 0%, #8a9b93 48%, #7f938c 100%);
-    border-radius: 1.6% / 12%;
-    box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.28), inset 0 -2px 4px rgba(255, 255, 255, 0.18);
-    overflow: hidden;
+  /* live layer: LCD digits + pixel Miku, drawn over the artwork */
+  #screen {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%; display: block;
+    pointer-events: none;
   }
-  .lcd canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* Invisible buttons laid over the printed ones */
   .btn {
     position: absolute;
@@ -62,7 +57,7 @@
 
 <div class="calc" id="calc">
   <img class="base" src="calculator.png" alt="Hatsune Miku calculator">
-  <div class="lcd"><canvas id="screen"></canvas></div>
+  <canvas id="screen"></canvas>
   <!-- buttons are injected by JS -->
 </div>
 
@@ -224,57 +219,79 @@ function drawDigit(ch, x, y0, w, h, t) {
   }
 }
 
+/* LCD content geometry, as fractions of the artwork (1024 x 1536) */
+const LCD = {
+  digitLeft: 150 / 1024,
+  digitRight: 730 / 1024,
+  centerY: 292 / 1536,
+  digitH: 150 / 1536,
+  miku: { x0: 752 / 1024, y0: 205 / 1536, x1: 929 / 1024, y1: 382 / 1536 },
+  mem: { x: 100 / 1024, y: 220 / 1536 },
+  note: { x: 900 / 1024, y: 200 / 1536 }
+};
+
+function drawPixelMiku(W, H) {
+  const b = LCD.miku;
+  const cols = PIXEL_MIKU[0].length, rows = PIXEL_MIKU.length;
+  const boxW = (b.x1 - b.x0) * W, boxH = (b.y1 - b.y0) * H;
+  const cell = Math.min(boxW / cols, boxH / rows);
+  const mx = b.x0 * W, my = b.y0 * H;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = PIXEL_MIKU[r][c];
+      if (ch !== ".") {
+        ctx.fillStyle = PIXEL_COLORS[ch];
+        ctx.fillRect(mx + c * cell, my + r * cell, cell + 0.6, cell + 0.6);
+      }
+    }
+  }
+}
+
 function drawDisplay() {
   const W = screen.width, H = screen.height;
   ctx.clearRect(0, 0, W, H);
 
-  // pixel Miku (right side)
-  const mikuW = PIXEL_MIKU[0].length, mikuH = PIXEL_MIKU.length;
-  const cell = (H * 0.84) / mikuH;
-  const mw = mikuW * cell, mh = mikuH * cell;
-  const mx = W - mw - H * 0.09, my = (H - mh) / 2;
-  for (let r = 0; r < PIXEL_MIKU.length; r++) {
-    for (let c = 0; c < PIXEL_MIKU[r].length; c++) {
-      const ch = PIXEL_MIKU[r][c];
-      if (ch !== ".") {
-        ctx.fillStyle = PIXEL_COLORS[ch];
-        ctx.fillRect(mx + c * cell, my + r * cell, cell + 0.5, cell + 0.5);
-      }
-    }
-  }
   // music note above Miku
   ctx.fillStyle = LCD_INK;
-  ctx.font = `bold ${H * 0.24}px "Segoe UI", Arial, sans-serif`;
-  ctx.textAlign = "right"; ctx.textBaseline = "top";
-  ctx.fillText("♪", W - H * 0.06, H * 0.06);
+  ctx.font = `bold ${H * 0.020}px "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  ctx.fillText("♪", LCD.note.x * W + W * 0.028, LCD.note.y * H + H * 0.010);
 
   // memory indicator
   if (calc.memoryActive) {
-    ctx.font = `bold ${H * 0.22}px "Segoe UI", Arial, sans-serif`;
+    ctx.font = `bold ${H * 0.021}px Consolas, monospace`;
     ctx.textAlign = "left"; ctx.textBaseline = "top";
-    ctx.fillText("M", H * 0.12, H * 0.08);
+    ctx.fillText("M", LCD.mem.x * W, LCD.mem.y * H);
   }
 
-  const rightX = mx - H * 0.08;
-  const cy = H / 2;
+  drawPixelMiku(W, H);
+
+  const rightX = LCD.digitRight * W;
+  const cy = LCD.centerY * H;
+
   if (calc.error) {
-    ctx.font = `bold ${H * 0.34}px Consolas, monospace`;
+    ctx.font = `bold ${LCD.digitH * H * 0.42}px Consolas, monospace`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("Error", (H * 0.3 + rightX) / 2, cy);
+    ctx.fillText("Error", (LCD.digitLeft * W + rightX) / 2, cy);
     return;
   }
 
-  // seven-segment digits, right-aligned, auto-shrinking
+  // seven-segment digits, right-aligned, shrinking to fit
   const text = calc.display;
-  let h, w, spacing, widths, total;
-  for (h of [H * 0.62, H * 0.55, H * 0.48, H * 0.40]) {
-    w = h * 0.55; spacing = Math.max(2, h * 0.1);
-    widths = [...text].map(ch => (ch === "," || ch === ".") ? w / 2 : w);
-    total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1);
-    if (total <= rightX - H * 0.30) break;
+  let h = LCD.digitH * H;
+  let w = h * 0.55;
+  let spacing = Math.max(1.5, h * 0.09);
+  let widths = [...text].map(ch => (ch === "," || ch === ".") ? w / 2 : w);
+  let total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1);
+  const avail = rightX - LCD.digitLeft * W;
+  if (total > avail) {
+    const k = avail / total;
+    h *= k; w *= k; spacing *= k;
+    widths = widths.map(v => v * k);
+    total = avail;
   }
   let x = rightX - total;
-  const y0 = cy - h / 2, t = Math.max(2, h * 0.11);
+  const y0 = cy - h / 2, t = Math.max(1.5, h * 0.11);
   [...text].forEach((ch, i) => {
     const cw = widths[i];
     if (SEGMENTS[ch]) drawDigit(ch, x, y0, cw, h, t);
@@ -291,7 +308,7 @@ function fitCanvas() {
   screen.height = Math.max(1, Math.round(r.height * dpr));
   drawDisplay();
 }
-new ResizeObserver(fitCanvas).observe(screen);
+new ResizeObserver(fitCanvas).observe(document.getElementById("calc"));
 
 /* ================= melody (WebAudio) ================= */
 let audioCtx = null;
@@ -316,38 +333,32 @@ function playMelody() {
 
 /* ================= buttons (coordinates measured from the image) ================= */
 const C = calc;
-const BUTTONS = [
-  // row 1: memory + music + percent   (y 461-552)
-  { label: "M+",  x: 20.996, y: 30.014, w: 9.863,  h: 5.924, act: () => C.memoryAdd() },
-  { label: "M−",  x: 33.203, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memorySubtract() },
-  { label: "MR",  x: 44.922, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memoryRecall() },
-  { label: "MC",  x: 56.641, y: 30.014, w: 9.473,  h: 5.924, act: () => C.memoryClear() },
-  { label: "♪",   x: 68.652, y: 30.014, w: 11.035, h: 5.924, act: playMelody },
-  { label: "%",   x: 82.129, y: 30.014, w: 11.328, h: 5.924, act: () => C.pressPercent() },
-  // row 2 (y 570-690)
-  { label: "7", x: 20.410, y: 37.109, w: 13.770, h: 7.813, act: () => C.pressDigit("7") },
-  { label: "8", x: 35.645, y: 37.109, w: 13.672, h: 7.813, act: () => C.pressDigit("8") },
-  { label: "9", x: 50.781, y: 37.109, w: 13.770, h: 7.813, act: () => C.pressDigit("9") },
-  { label: "÷", x: 66.309, y: 37.109, w: 13.574, h: 7.813, act: () => C.pressOp("/") },
-  { label: "C", x: 81.445, y: 37.109, w: 12.988, h: 7.813, act: () => C.pressClearEntry() },
-  // row 3 (y 700-820)
-  { label: "4", x: 20.410, y: 45.573, w: 13.770, h: 7.813, act: () => C.pressDigit("4") },
-  { label: "5", x: 35.645, y: 45.573, w: 13.672, h: 7.813, act: () => C.pressDigit("5") },
-  { label: "6", x: 50.781, y: 45.573, w: 13.770, h: 7.813, act: () => C.pressDigit("6") },
-  { label: "×", x: 66.309, y: 45.573, w: 13.574, h: 7.813, act: () => C.pressOp("*") },
-  { label: "AC", x: 81.445, y: 45.573, w: 12.988, h: 7.813, act: () => C.pressAllClear() },
-  // row 4 (y 831-951)
-  { label: "1", x: 20.410, y: 54.102, w: 13.770, h: 7.813, act: () => C.pressDigit("1") },
-  { label: "2", x: 35.645, y: 54.102, w: 13.672, h: 7.813, act: () => C.pressDigit("2") },
-  { label: "3", x: 50.781, y: 54.102, w: 13.770, h: 7.813, act: () => C.pressDigit("3") },
-  { label: "−", x: 66.309, y: 54.102, w: 13.574, h: 7.813, act: () => C.pressOp("-") },
-  // row 5 (y 962-1083)
-  { label: "0", x: 20.410, y: 62.630, w: 13.770, h: 7.877, act: () => C.pressDigit("0") },
-  { label: "00", x: 35.645, y: 62.630, w: 13.672, h: 7.877, act: () => C.pressDoubleZero() },
-  { label: "•", x: 50.781, y: 62.630, w: 13.770, h: 7.877, act: () => C.pressDot() },
-  { label: "+", x: 66.309, y: 62.630, w: 13.574, h: 7.877, act: () => C.pressOp("+") },
-  // tall "=" button (col 5, rows 4-5)
-  { label: "=", x: 81.445, y: 54.102, w: 12.988, h: 16.406, act: () => C.pressEquals() }
+const BUTTONS = [  // measured on the artwork
+  { label: "M+", x: 20.898, y: 30.013, w: 9.766, h: 5.729, act: () => C.memoryAdd() },
+  { label: "M−", x: 32.910, y: 30.013, w: 9.277, h: 5.729, act: () => C.memorySubtract() },
+  { label: "MR", x: 44.727, y: 30.013, w: 9.277, h: 5.729, act: () => C.memoryRecall() },
+  { label: "MC", x: 56.543, y: 30.013, w: 9.277, h: 5.729, act: () => C.memoryClear() },
+  { label: "♪", x: 68.457, y: 30.013, w: 11.328, h: 5.729, act: playMelody },
+  { label: "%", x: 81.348, y: 30.013, w: 12.305, h: 5.729, act: () => C.pressPercent() },
+  { label: "7", x: 20.605, y: 35.742, w: 13.574, h: 8.984, act: () => C.pressDigit("7") },
+  { label: "8", x: 35.645, y: 35.742, w: 13.574, h: 8.984, act: () => C.pressDigit("8") },
+  { label: "9", x: 50.684, y: 35.742, w: 13.770, h: 8.984, act: () => C.pressDigit("9") },
+  { label: "÷", x: 66.211, y: 35.742, w: 13.574, h: 8.984, act: () => C.pressOp("/") },
+  { label: "C", x: 81.348, y: 35.742, w: 12.988, h: 8.984, act: () => C.pressClearEntry() },
+  { label: "4", x: 20.605, y: 44.727, w: 13.574, h: 8.464, act: () => C.pressDigit("4") },
+  { label: "5", x: 35.645, y: 44.727, w: 13.574, h: 8.464, act: () => C.pressDigit("5") },
+  { label: "6", x: 50.684, y: 44.727, w: 13.770, h: 8.464, act: () => C.pressDigit("6") },
+  { label: "×", x: 66.211, y: 44.727, w: 13.574, h: 8.464, act: () => C.pressOp("*") },
+  { label: "AC", x: 81.348, y: 44.727, w: 12.988, h: 8.464, act: () => C.pressAllClear() },
+  { label: "1", x: 20.605, y: 53.190, w: 13.574, h: 8.529, act: () => C.pressDigit("1") },
+  { label: "2", x: 35.645, y: 53.190, w: 13.574, h: 8.529, act: () => C.pressDigit("2") },
+  { label: "3", x: 50.684, y: 53.190, w: 13.770, h: 8.529, act: () => C.pressDigit("3") },
+  { label: "−", x: 66.211, y: 53.190, w: 13.574, h: 8.529, act: () => C.pressOp("-") },
+  { label: "0", x: 20.605, y: 61.719, w: 13.574, h: 8.659, act: () => C.pressDigit("0") },
+  { label: "00", x: 35.645, y: 61.719, w: 13.574, h: 8.659, act: () => C.pressDoubleZero() },
+  { label: "•", x: 50.684, y: 61.719, w: 13.770, h: 8.659, act: () => C.pressDot() },
+  { label: "+", x: 66.211, y: 61.719, w: 13.574, h: 8.659, act: () => C.pressOp("+") },
+  { label: "=", x: 81.348, y: 53.190, w: 12.988, h: 17.188, act: () => C.pressEquals() }
 ];
 
 const container = document.getElementById("calc");
